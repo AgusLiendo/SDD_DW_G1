@@ -7,6 +7,7 @@ SELECT
     s.nombre AS nombre_sucursal,
     p.id AS id_producto,
     p.nombre AS nombre_producto,
+    tp.nombre AS tipo_producto,
     tc.id AS id_tipo_cliente,
     tc.nombre AS nombre_tipo_cliente,
     dv.promocion_id AS id_promocion,
@@ -18,6 +19,7 @@ FROM public.detalle_venta AS dv
 JOIN public.venta AS v ON v.id = dv.venta_id
 JOIN public.producto_sucursal AS ps ON ps.id = dv.producto_sucursal_id
 JOIN public.producto AS p ON p.id = ps.producto_id
+JOIN public.tipo_producto AS tp ON tp.id = p.tipo_producto_id
 JOIN public.sucursal AS s ON s.id = ps.sucursal_id
 JOIN public.cliente AS c ON c.id = v.cliente_id
 JOIN public.tipo_cliente AS tc ON tc.id = c.tipo_cliente_id

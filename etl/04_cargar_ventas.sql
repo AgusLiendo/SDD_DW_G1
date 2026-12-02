@@ -22,9 +22,11 @@ BEGIN
     SELECT id_sucursal, nombre_sucursal FROM pg_temp.etl_dim_sucursal
     ON CONFLICT (id_sucursal) DO UPDATE SET nombre_sucursal = EXCLUDED.nombre_sucursal;
 
-    INSERT INTO dw.dim_producto (id_producto, nombre_producto)
-    SELECT id_producto, nombre_producto FROM pg_temp.etl_dim_producto
-    ON CONFLICT (id_producto) DO UPDATE SET nombre_producto = EXCLUDED.nombre_producto;
+    INSERT INTO dw.dim_producto (id_producto, nombre_producto, tipo_producto)
+    SELECT id_producto, nombre_producto, tipo_producto FROM pg_temp.etl_dim_producto
+    ON CONFLICT (id_producto) DO UPDATE
+    SET nombre_producto = EXCLUDED.nombre_producto,
+        tipo_producto = EXCLUDED.tipo_producto;
 
     INSERT INTO dw.dim_tipo_cliente (id_tipo_cliente, nombre_tipo_cliente)
     SELECT id_tipo_cliente, nombre_tipo_cliente FROM pg_temp.etl_dim_tipo_cliente
@@ -40,10 +42,10 @@ BEGIN
 
     INSERT INTO dw.th_ventas (
         id_tiempo, id_sucursal, id_producto, id_tipo_cliente, id_promocion,
-        cantidad_unidades, monto_total, monto_total_descuento, dias_con_ventas
+        cantidad_unidades, monto_total, monto_total_descuento
     )
     SELECT id_tiempo, id_sucursal, id_producto, id_tipo_cliente, id_promocion,
-           cantidad_unidades, monto_total, monto_total_descuento, dias_con_ventas
+           cantidad_unidades, monto_total, monto_total_descuento
     FROM pg_temp.etl_ventas_mes;
 
     -- Las vistas dependen de las tablas de trabajo de esta transacción.

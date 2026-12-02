@@ -67,7 +67,7 @@ WHERE table_schema = 'dw'
 ORDER BY table_name
 ```
 
-**Cómo se conectará la carga.** Cuando tengamos los datos transformados, el **PostgreSQL Connector** del DW irá a la entrada de conexión del **DB Writer**. La salida de la transformación irá a la otra entrada del escritor, que recibe las filas. El lector opcional del DW puede quedar como rama de verificación. [Entradas del nodo DB Writer](https://docs.knime.com/ap/latest/databases/insert-update-merge)
+**Conexión para la carga.** El conector del DW alimenta la rama de escritura a través de **DB Transaction Start**. El lector opcional del DW sirve para inspeccionar el esquema antes de iniciar la transacción. Consultá el [mapa de scripts y nodos](#mapa-de-scripts-y-nodos).
 
 ### Incidentes durante la conexión
 
@@ -121,6 +121,22 @@ FATAL: invalid value for parameter "TimeZone": "America/Buenos_Aires"
 
 El grano cambia entre etapas. En la extracción, una fila representa **un detalle de venta** y se identifica con `id_detalle`. Varias filas pueden pertenecer a una misma venta. En el DW, una fila representa **mes, sucursal, producto, tipo de cliente y promoción**. Los detalles se agrupan por esas cinco claves antes de escribir `dw.th_ventas`.
 
+### Mapa de scripts y nodos
+
+| Archivo | Nodo | Conexión y función |
+| --- | --- | --- |
+| [01_extraer_detalles.sql](etl/01_extraer_detalles.sql) | **DB Query Reader** · **Query de extracción** | Lee el origen por **DB Transaccional**. La salida de datos va al **DB Row Inserter**. |
+| [02_preparar_entrada.sql](etl/02_preparar_entrada.sql) | **DB SQL Executor** · **Preparar entrada** | Recibe la conexión de **DB Transaction Start** y crea `dw.etl_ventas_detalle`. |
+| [03_transformar_ventas.sql](etl/03_transformar_ventas.sql) | **DB SQL Executor** · **Transformar ventas** | Recibe la conexión de **Preparar entrada** y espera al **DB Row Inserter** mediante el puerto de variables. Calcula las ventas mensuales. |
+| [03a_preparar_dimensiones.sql](etl/03a_preparar_dimensiones.sql) | **DB SQL Executor** · **Preparar dimensiones** | Recibe la conexión de **Transformar ventas** y prepara las cinco dimensiones. |
+| [04_cargar_ventas.sql](etl/04_cargar_ventas.sql) | **DB SQL Executor** · **Cargar ventas** | Recibe la conexión de **Preparar dimensiones** y entrega su salida cuadrada a la primera entrada de **DB Transaction End**. |
+| [01_crear_easa_dw.sql](decisional/scripts/01_crear_easa_dw.sql) | Arranque de PostgreSQL en Docker | Crea el esquema cuando se inicializa el volumen del DW. |
+| [02_consulta_base_power_bi.sql](decisional/scripts/02_consulta_base_power_bi.sql) | **DB Query Reader** opcional de control | Lee el DW después de **DB Transaction End** mediante su salida de conexión confirmada. También se puede correr desde DataGrip. |
+
+Si vas a reutilizar el workflow después de recrear el DW, hacé **Reset** en los conectores y reemplazá el SQL de los nodos indicados antes de volver a ejecutarlos.
+
+**DB Row Inserter** usa la tabla `dw.etl_ventas_detalle` y recibe los datos de **Query de extracción** y la conexión de **Preparar entrada**. Seleccioná también `tipo_producto` si el nodo conserva la selección anterior. **DB Transaction End** recibe la conexión directa de **DB Transaction Start** en la segunda entrada. [SQL personalizado en KNIME](https://docs.knime.com/ap/latest/databases/custom-sql-query) · [Transacciones en KNIME](https://docs.knime.com/ap/latest/databases/transactions)
+
 ### 1. Extraer todos los meses del transaccional
 
 1. Seleccioná **Extraer detalles de venta**, el **DB Query Reader** conectado a **DB Transaccional**. Reemplazá su consulta por el contenido actualizado de [01_extraer_detalles.sql](etl/01_extraer_detalles.sql) y hacé clic en **Apply and Execute**. La consulta lee todo el historial de ventas disponible en el origen.
@@ -138,7 +154,7 @@ JOIN public.venta AS v ON v.id = dv.venta_id
 
 Si los conteos difieren, revisá la salida y el control. Si se registraron ventas entre las dos consultas, volvé a ejecutar ambas. Durante esta etapa, dejá libre la salida del lector. Al iniciar la transformación, seguí el paso 2.
 
-**Resultado observado en KNIME.** En el workflow conectado a Neon, el lector de extracción quedó en verde y mostró 17.208 filas y 14 columnas. En la vista previa, la venta con `id_venta = 1` aparece en tres filas con distintos `id_detalle`, como corresponde a la extracción por línea de venta. El conteo de meses y la comparación con el lector de control se pueden comprobar por separado.
+**Resultado observado en KNIME.** En el workflow conectado a Neon, el lector de extracción quedó en verde y mostró 17.208 filas en la extracción original, que tenía 14 columnas. Con `tipo_producto`, el lector actualizado devuelve 15 columnas. En la vista previa, la venta con `id_venta = 1` aparece en tres filas con distintos `id_detalle`, como corresponde a la extracción por línea de venta. El conteo de meses y la comparación con el lector de control se pueden comprobar por separado.
 
 #### Dónde quedan los datos extraídos
 
@@ -159,7 +175,7 @@ Cada fila del control representa un mes con ventas. La salida que se conserva pa
 
 #### Cómo leer la consulta de extracción
 
-1. **Detalle y dimensiones.** `FROM detalle_venta` arranca con una fila por línea de venta. `JOIN venta` aporta el número de venta y la fecha. El producto y la sucursal salen de `producto_sucursal` y el tipo de cliente viene de `cliente`. La extracción incluye todos los detalles vinculados a una venta.
+1. **Detalle y dimensiones.** `FROM detalle_venta` arranca con una fila por línea de venta. `JOIN venta` aporta el número de venta y la fecha. El producto y la sucursal salen de `producto_sucursal` y el tipo de cliente viene de `cliente`. El nombre del tipo de producto sale del catálogo `tipo_producto` mediante `producto.tipo_producto_id`. La extracción incluye todos los detalles vinculados a una venta.
 2. **Promoción opcional.** `LEFT JOIN promocion` conserva los detalles sin promoción y deja vacío su ID. La transformación asigna después el valor `SinPromocion`.
 3. **Precio final y precio de lista.** El generador primero busca en `precio_producto` la tarifa vigente para el producto, el tipo de cliente y la fecha. Luego calcula `v_precio_final = round(v_precio * (1 - v_descuento / 100), 4)` y guarda ese valor en `detalle_venta.precio_unitario_historico`. Si el precio de lista era 100 y la promoción daba 20 %, guarda 80 por unidad. La extracción devuelve ese 80 como `precio_unitario_final` y busca el 100 en el histórico para devolverlo como `precio_unitario_lista`. [Generador transaccional](transaccional/scripts/03_poblar_easa_simulado.sql#L490)
 4. **Un solo precio por detalle.** El `LEFT JOIN LATERAL` hace esa búsqueda para cada línea. El filtro exige que la fecha esté dentro de la vigencia, y `ORDER BY fecha_desde DESC LIMIT 1` toma la tarifa con el inicio más reciente si hay vigencias superpuestas. Si falta el precio, la línea sigue en la salida y el campo queda vacío para poder detectar el problema.
@@ -191,15 +207,14 @@ El SQL [03_transformar_ventas.sql](etl/03_transformar_ventas.sql) recupera los d
 | `cantidad_unidades` | Se suman las cantidades de los detalles del grupo, incluidos los decimales de los productos vendidos por peso. |
 | `monto_total` | Se suma el subtotal de cada detalle, calculado como cantidad por precio unitario final y redondeado a dos decimales. El generador usa ese redondeo al totalizar una venta. |
 | `monto_total_descuento` | Para cada línea promocionada, se resta el subtotal final del subtotal a precio de lista. Ambos subtotales están redondeados a centavos. Se acumula la diferencia positiva. Las líneas sin promoción aportan cero. Si falta el precio de lista de una línea promocionada, la carga se detiene. |
-| `dias_con_ventas` | Se cuentan fechas distintas con `COUNT(DISTINCT fecha_venta)` dentro de cada combinación de las cinco claves. Varias ventas en la misma fecha y grupo cuentan como un solo día. |
 
-Por ejemplo, un detalle de tres unidades con precio de lista de 100 y precio final de 80 suma 3 unidades, 240 de venta y 60 de descuento. Si dos detalles del mismo grupo se vendieron el día 4 y otro el día 9, el grupo tiene 2 días con ventas.
+Por ejemplo, un detalle de tres unidades con precio de lista de 100 y precio final de 80 suma 3 unidades, 240 de venta y 60 de descuento.
 
 #### Cómo calcula los importes `03_transformar_ventas.sql`
 
 1. **Calcula los subtotales de cada línea.** El bloque `WITH subtotales` lee `dw.etl_ventas_detalle`. Convierte cantidad y precios a `NUMERIC` y multiplica la cantidad por cada precio. `importe_venta` usa el precio unitario final registrado en el detalle, con el descuento ya aplicado cuando hubo promoción. `importe_lista` usa el precio de lista vigente que se recuperó en la extracción. Ambos subtotales se redondean a dos decimales por línea, como hace el transaccional para totalizar la venta.
 2. **Calcula cuánto se descontó.** Una línea sin promoción recibe el ID `0` con `COALESCE` y aporta cero al descuento. Para una línea promocionada, `GREATEST(importe_lista - importe_venta, 0)` toma la diferencia entre subtotales, con piso de cero. Si a alguna línea promocionada le falta el precio de lista, `BOOL_OR` detecta ese caso y el descuento del grupo queda en `NULL` para que aparezca en el control `grupos_sin_precio`.
-3. **Agrupa las medidas.** El `GROUP BY` junta los detalles que comparten mes, sucursal, producto, tipo de cliente y promoción. `SUM(importe_venta)` da el **total vendido al precio final**, con el descuento ya aplicado. La suma de las diferencias da el **descuento otorgado**. Además, se suman las cantidades y se cuentan los días distintos de venta. El resultado se guarda en la tabla temporal `pg_temp.etl_ventas_mes` y se elimina al confirmar la transacción por `ON COMMIT DROP`.
+3. **Agrupa las medidas.** El `GROUP BY` junta los detalles que comparten mes, sucursal, producto, tipo de cliente y promoción. `SUM(importe_venta)` da el **total vendido al precio final**, con el descuento ya aplicado. La suma de las diferencias da el **descuento otorgado**. Además, se suman las cantidades. El resultado se guarda en la tabla temporal `pg_temp.etl_ventas_mes` y se elimina al confirmar la transacción por `ON COMMIT DROP`.
 
 Por ejemplo, dos detalles del mismo grupo tienen el mismo precio de lista de 100 y el mismo precio final de 80:
 
@@ -219,7 +234,7 @@ El bloque `DO ... BEGIN ... END` reúne las instrucciones en una sentencia para 
 | --- | --- |
 | `etl_dim_tiempo` | Lee los meses de `etl_ventas_mes`. `SELECT DISTINCT` deja un registro por mes. Para `202610`, la división entera por 100 da `2026` y el resto de dividir por 100 da `10`. Ese `10` busca `Octubre` en la lista de los doce meses. |
 | `etl_dim_sucursal` | Lee las parejas ID y nombre de sucursal en la tabla de detalles. `DISTINCT` quita las repeticiones cuando la misma sucursal aparece en muchas ventas. |
-| `etl_dim_producto` | Aplica el mismo criterio con ID y nombre del producto. |
+| `etl_dim_producto` | Conserva una fila por producto con su ID, nombre y `tipo_producto` traído del catálogo transaccional. |
 | `etl_dim_tipo_cliente` | Aplica el mismo criterio con ID y nombre del tipo de cliente. |
 | `etl_dim_promocion` | Conserva las parejas ID y nombre de las promociones que aparecen en los detalles. `WHERE id_promocion IS NOT NULL` toma las promociones identificadas y `UNION ALL` agrega una sola fila `(0, 'SinPromocion')`. Esa clave coincide con el `0` que recibió cada detalle sin promoción en la transformación de ventas. |
 
@@ -236,14 +251,14 @@ El bloque `DO ... BEGIN ... END` reúne las instrucciones en una sentencia para 
 
 #### Transformar y revisar sin cargar en las tablas finales
 
-Las cinco tablas `dw.dim_tiempo`, `dw.dim_sucursal`, `dw.dim_producto`, `dw.dim_tipo_cliente` y `dw.dim_promocion` ya se crean cuando se inicializa el DW. En esta etapa se preparan sus **filas** a partir de las ventas extraídas. Por cada dimensión se conserva una fila por clave, con su nombre. Tiempo usa una fila por mes con ventas. Promoción también incluye el miembro `0 — SinPromocion`.
+Las cinco tablas `dw.dim_tiempo`, `dw.dim_sucursal`, `dw.dim_producto`, `dw.dim_tipo_cliente` y `dw.dim_promocion` ya se crean cuando se inicializa el DW. En esta etapa se preparan sus **filas** a partir de las ventas extraídas. Por cada dimensión se conserva una fila por clave, con su nombre. Producto también conserva el tipo vigente, que se agregó para que los informes puedan resumir un catálogo amplio por categorías. [Decisión de diseño](decisional/README.md#problema-detectado-y-ajuste-del-modelo) Tiempo usa una fila por mes con ventas. Promoción también incluye el miembro `0 — SinPromocion`.
 
 La tabla de trabajo `dw.etl_ventas_detalle` recibe una copia de la salida de **Query de extracción**, con una fila por detalle. Se usa para que PostgreSQL pueda transformar ese mismo lote y calcular importes con `NUMERIC`. Es una tabla normal creada dentro de la transacción de prueba. Al hacer **Reset** en **DB Decisional**, se cierra la sesión y se revierte su creación.
 
 `pg_temp.etl_ventas_mes` contiene las filas agrupadas. Las cinco vistas `pg_temp.etl_dim_*` muestran las filas preparadas para cada dimensión. Son resultados de trabajo de esa sesión. La carga definitiva escribirá en las seis tablas que ya creó el esquema del DW.
 
 1. Agregá **DB Transaction Start** y conectá su entrada al **cuadrado** de **DB Decisional**. Después conectá la salida cuadrada de **DB Transaction Start** a un **DB SQL Executor**. Poné el nombre **Preparar entrada**, pegá [02_preparar_entrada.sql](etl/02_preparar_entrada.sql) en su editor y ejecutalo para crear la tabla de trabajo.
-2. Agregá **DB Row Inserter**. Conectá el **triángulo negro** de **Query de extracción** a su entrada de datos y el **cuadrado** de **Preparar entrada** a su entrada de base de datos. Configurá esquema `dw`, tabla `etl_ventas_detalle` y todas las columnas. En el panel de **DB Row Inserter**, buscá **If a database error occurs** y elegí **Fail**. Con esta opción un error de inserción detiene el nodo y la transformación espera a que corrijas el problema. Elegí **Apply and Execute**. [Configuración de DB Row Inserter](https://docs.knime.com/ap/latest/databases/insert-update-merge)
+2. Agregá **DB Row Inserter**. Conectá el **triángulo negro** de **Query de extracción** a su entrada de datos y el **cuadrado** de **Preparar entrada** a su entrada de base de datos. Configurá esquema `dw`, tabla `etl_ventas_detalle` y todas las columnas, incluida `tipo_producto`. En el panel de **DB Row Inserter**, buscá **If a database error occurs** y elegí **Fail**. Con esta opción un error de inserción detiene el nodo y la transformación espera a que corrijas el problema. Elegí **Apply and Execute**. [Configuración de DB Row Inserter](https://docs.knime.com/ap/latest/databases/insert-update-merge)
 3. Agregá un **DB SQL Executor** llamado **Transformar ventas**. Hacé dos conexiones independientes hacia ese nodo. Arrastrá el **cuadrado derecho de Preparar entrada** al **cuadrado izquierdo de Transformar ventas** para pasarle la sesión del DW. Después arrastrá el **círculo rojo superior derecho de DB Row Inserter** al **círculo rojo superior izquierdo de Transformar ventas**. Pasá el mouse sobre los nodos para ver los círculos. El segundo cable marca el orden de ejecución. Los detalles ya están en `dw.etl_ventas_detalle`, y **Transformar ventas** espera a que termine el inserter para leerlos. Pegá [03_transformar_ventas.sql](etl/03_transformar_ventas.sql) y ejecutalo. Crea la tabla temporal `etl_ventas_mes` con las medidas agrupadas. [Puertos de variables en KNIME](https://docs.knime.com/build/flow-variables#pass-flow-variables-to-downstream-nodes)
 4. Conectá el cuadrado de **Transformar ventas** a otro **DB SQL Executor** llamado **Preparar dimensiones**. Pegá [03a_preparar_dimensiones.sql](etl/03a_preparar_dimensiones.sql) y ejecutalo. El bloque SQL es una sola sentencia. Si aparece **Support multiple SQL statements**, dejalo desactivado. Se crean cinco vistas temporales, una con las columnas de cada dimensión.
 5. Conectá uno o más **DB Query Reader** al cuadrado de **Preparar dimensiones** y revisá las salidas en el mismo workflow. Usá las consultas siguientes como ejemplos. [Lectores y ejecutores SQL](https://docs.knime.com/ap/latest/databases/custom-sql-query)
@@ -271,7 +286,7 @@ FROM pg_temp.etl_dim_promocion
 ORDER BY id_promocion
 ```
 
-**Verificación local.** Probé los SQL en PostgreSQL con cuatro detalles de dos meses. Se obtuvieron dos filas de hechos, se contaron dos fechas distintas en el grupo promocionado y las cinco vistas devolvieron sus filas, incluida `SinPromocion`. La reversión dejó el DW de prueba vacío. El equipo confirmó que las dimensiones se visualizaron correctamente en KNIME.
+**Verificación local.** Probé los SQL en PostgreSQL con cuatro detalles de dos meses. Se obtuvieron dos filas de hechos, las cinco vistas devolvieron sus filas, incluida `SinPromocion`. La reversión dejó el DW de prueba vacío. El equipo confirmó que las dimensiones se visualizaron correctamente en KNIME.
 
 
 ### 3. Cargar las tablas finales
@@ -293,7 +308,7 @@ En la captura, **Cargar ventas** está conectado a la entrada superior de **DB T
 
 1. **Valida el lote.** Si la tabla de hechos preparada está vacía o contiene un grupo con descuento en `NULL` por falta de precio de lista, genera un error antes de modificar el DW.
 2. **Protege la actualización.** Bloquea `dw.th_ventas` para que otra carga no escriba en paralelo mientras se procesan estos datos.
-3. **Carga las dimensiones primero.** Lee las cinco vistas temporales que creó **Preparar dimensiones**. Inserta las claves nuevas y actualiza los nombres de sucursales, productos, tipos de cliente y promociones que ya existen. En Tiempo conserva las filas existentes. La vista de promociones trae el miembro `0 — SinPromocion`. Se cargan primero las dimensiones porque las filas de ventas referencian sus claves.
+3. **Carga las dimensiones primero.** Lee las cinco vistas temporales que creó **Preparar dimensiones**. Inserta las claves nuevas y actualiza los nombres de sucursales, productos, tipos de cliente y promociones que ya existen. También actualiza `dim_producto.tipo_producto`, por lo que las ventas anteriores de un producto reclasificado se agrupan con su tipo vigente. En Tiempo conserva las filas existentes. La vista de promociones trae el miembro `0 — SinPromocion`. Se cargan primero las dimensiones porque las filas de ventas referencian sus claves.
 4. **Reemplaza los hechos de los meses presentes.** Borra de `dw.th_ventas` las filas de los meses incluidos y vuelve a insertar los resultados de `pg_temp.etl_ventas_mes`. Cada mes del lote debe venir completo. Repetir el mismo lote conserva los resultados y los meses ausentes del lote conservan sus filas existentes.
 5. **Limpia los objetos de trabajo.** Elimina las cinco vistas y la tabla de entrada. La tabla mensual temporal se elimina al confirmar la transacción. Los cambios se hacen visibles desde otras conexiones cuando **DB Transaction End** confirma la carga.
 
@@ -327,7 +342,9 @@ WHERE id_promocion = 0
 
 **Prueba en PostgreSQL.** Con el conjunto simulado del repositorio, los 17.208 detalles produjeron 8.759 filas de hechos de 46 meses. Las cantidades y los montos de venta coincidieron para cada mes. La recarga conservó los totales, se verificó `SinPromocion` y el esquema final quedó con seis tablas. Al simular precios de lista faltantes, el error preservó la carga anterior. 
 
-**Carga del grupo verificada en PostgreSQL.** El 24 de noviembre de 2026 se consultó `easa_dw` desde una sesión independiente después de la ejecución en KNIME. `dw.th_ventas` tenía **8.759 filas de hechos de 46 meses**, de `202301` a `202610`. Sumaba **87.356,259 unidades**, un importe de venta de **154.713.965,39** y descuentos por **2.125.345,14**. Se verificaron también las cinco dimensiones y el miembro `0 — SinPromocion`. La tabla de entrada ya se había retirado.
+**Revisión del esquema actualizado.** En un PostgreSQL 17 aislado, la extracción del conjunto simulado devolvió 17.208 detalles y la carga generó 8.759 filas de hechos de 46 meses. La agrupación por tipo de producto y tipo de cliente conservó el monto total. Se cambió el nombre de una categoría en el catálogo de prueba y se recargó el DW. La dimensión mostró el nombre actualizado y los totales, descuentos y cantidad de filas se conservaron.
+
+**Carga inicial del grupo verificada en PostgreSQL.** El 24 de noviembre de 2026 se consultó `easa_dw` desde una sesión independiente después de la ejecución en KNIME. `dw.th_ventas` tenía **8.759 filas de hechos de 46 meses**, de `202301` a `202610`. Sumaba **87.356,259 unidades**, un importe de venta de **154.713.965,39** y descuentos por **2.125.345,14**. Se verificaron también las cinco dimensiones y el miembro `0 — SinPromocion`. La tabla de entrada ya se había retirado.
 
 **Cómo interpretar el puerto rojo de DB Transaction End.** El mensaje `Failed transaction — Inactive Port Object` corresponde a la salida reservada para una reversión. Tras una confirmación, esa salida queda inactiva y el nodo puede verse en verde con una cruz en ese puerto. La salida cuadrada de base de datos permite agregar un lector. Para comprobar que los cambios quedaron guardados, consultá las tablas finales desde otra sesión como en el ejemplo anterior. [Transacciones en KNIME](https://docs.knime.com/ap/latest/databases/transactions)
 

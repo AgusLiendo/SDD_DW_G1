@@ -73,7 +73,7 @@ ORDER BY s.nombre, p.nombre;
 
 -- Datos de ventas disponibles para la extracción ETL:
 SELECT v.id, v.fecha_hora, tc.nombre AS tipo_cliente,
-       s.nombre AS sucursal, p.nombre AS producto,
+       s.nombre AS sucursal, p.nombre AS producto, tp.nombre AS tipo_producto,
        dv.cantidad, dv.precio_unitario_historico,
        dv.promocion_id
 FROM detalle_venta dv
@@ -82,7 +82,8 @@ JOIN cliente c ON c.id = v.cliente_id
 JOIN tipo_cliente tc ON tc.id = c.tipo_cliente_id
 JOIN producto_sucursal ps ON ps.id = dv.producto_sucursal_id
 JOIN producto p ON p.id = ps.producto_id
+JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
 JOIN sucursal s ON s.id = ps.sucursal_id;
 ```
 
-**Importante:** el esquema define la estructura pero no contiene datos transaccionales de prueba; el catálogo opcional tampoco crea ventas, compras ni producciones ficticias. Para demostrar cubos OLAP en Metabase, será necesario cargar datos operacionales de varios períodos antes de ejecutar KNIME.
+**Importante:** el esquema define la estructura pero no contiene datos transaccionales de prueba; el catálogo opcional tampoco crea ventas, compras ni producciones ficticias. Para demostrar análisis multidimensional en Power BI, será necesario cargar datos operacionales de varios períodos antes de ejecutar KNIME.

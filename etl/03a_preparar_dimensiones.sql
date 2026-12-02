@@ -14,7 +14,7 @@ BEGIN
     FROM dw.etl_ventas_detalle;
 
     CREATE TEMP VIEW etl_dim_producto AS
-    SELECT DISTINCT id_producto, nombre_producto
+    SELECT DISTINCT id_producto, nombre_producto, tipo_producto
     FROM dw.etl_ventas_detalle;
 
     CREATE TEMP VIEW etl_dim_tipo_cliente AS

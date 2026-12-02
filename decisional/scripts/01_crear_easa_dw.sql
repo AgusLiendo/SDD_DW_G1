@@ -23,7 +23,8 @@ CREATE TABLE dw.dim_sucursal (
 
 CREATE TABLE dw.dim_producto (
     id_producto BIGINT PRIMARY KEY,
-    nombre_producto VARCHAR(150) NOT NULL
+    nombre_producto VARCHAR(150) NOT NULL,
+    tipo_producto VARCHAR(120) NOT NULL
 );
 
 CREATE TABLE dw.dim_tipo_cliente (
@@ -45,7 +46,6 @@ CREATE TABLE dw.th_ventas (
     cantidad_unidades NUMERIC NOT NULL CHECK (cantidad_unidades > 0),
     monto_total NUMERIC NOT NULL CHECK (monto_total >= 0),
     monto_total_descuento NUMERIC NOT NULL CHECK (monto_total_descuento >= 0),
-    dias_con_ventas SMALLINT NOT NULL CHECK (dias_con_ventas BETWEEN 1 AND 31),
     PRIMARY KEY (id_tiempo, id_sucursal, id_producto, id_tipo_cliente, id_promocion)
 );
 

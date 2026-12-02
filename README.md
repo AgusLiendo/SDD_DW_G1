@@ -2,10 +2,10 @@
 
 **Materia:** Sistemas de Soporte a las Decisiones (SSD) — Ingeniería en Sistemas de Información, UTN FRVM  
 **Equipo:** Grupo 1 — 2026  
-**Etapa actual:** base transaccional preparada; diseño decisional en revisión  
+**Etapa actual:** implementación del DW de ventas y preparación del análisis en Power BI\
 **Repositorio:** [AgusLiendo/SDD_DW_G1](https://github.com/AgusLiendo/SDD_DW_G1)
 
-> **Punto de pausa.** La base `easa_oltp` está creada, poblada y verificada localmente por el equipo; se generó un dump y se incorporó al repositorio. La base `easa_dw` ya existe, pero **continúa vacía**. Antes de crear su esquema o implementar ETL, debemos revisar y ajustar las consultas multidimensionales y el diseño de la entrega 2.
+> **Estado de la implementación.** El origen `easa_oltp` está poblado y respaldado. El esquema de ventas y los scripts del ETL están versionados. La primera carga permitió identificar una dificultad de lectura con muchos productos, por lo que se incorporó el tipo de producto como atributo de la dimensión Producto. El entorno actualizado usa PostgreSQL en Docker, KNIME para la carga y Power BI Desktop para el análisis. [Modelo y arranque del DW](decisional/README.md) · [ETL](etlprocess.md) · [Power BI](decisional/power-bi.md)
 
 ## 1. Introducción
 
@@ -49,7 +49,7 @@ flowchart TD
     OLTP[(PostgreSQL: easa_oltp<br/>Base transaccional)]
     ETL[KNIME Analytics Platform<br/>Extracción, transformación y carga]
     DW[(PostgreSQL: easa_dw<br/>Data Warehouse)]
-    BI[Metabase<br/>Consultas, cubos ROLAP y dashboards]
+    BI[Power BI Desktop<br/>Consultas e informes de ventas]
 
     OLTP -->|Lectura de datos| ETL
     ETL -->|Carga de dimensiones y hechos| DW
@@ -60,8 +60,8 @@ flowchart TD
 
 - **PostgreSQL + Docker:** motor de las bases operativa y decisional; el entorno local ya aloja `easa_oltp` y `easa_dw`.
 - **DataGrip:** cliente que estamos utilizando para inspeccionar bases, editar y ejecutar SQL.
-- **KNIME Analytics Platform:** herramienta elegida *provisionalmente* para construir los flujos ETL visuales; **los workflows aún no están implementados**.
-- **Metabase:** herramienta prevista para mostrar resultados, filtros, gráficos y análisis tipo ROLAP; **los cubos aún no están implementados**.
+- **KNIME Analytics Platform** ejecuta el flujo de extracción, transformación y carga. Los SQL y su asignación a nodos están en la [guía de ETL](etlprocess.md).
+- **Power BI Desktop** importa el esquema de ventas y permite crear medidas, filtros y visualizaciones. La [guía de Power BI](decisional/power-bi.md) describe cómo agrupar por tipo de producto y tipo de cliente.
 - **Git/GitHub:** versionado de scripts, documentación, recursos y entregables.
 
 Como referencia metodológica, se revisó el PPAI del equipo anterior, que utilizó PostgreSQL, ETL y Metabase. Su dominio de negocio es diferente: **no se reutilizan sus consultas ni sus datos**.
@@ -112,7 +112,7 @@ Se ejecutaron las validaciones y el equipo confirmó que la carga terminó corre
 - Se creó un **dump de `easa_oltp`** para transportar la base con sus datos a otras computadoras.
 - Se creó el repositorio [SDD_DW_G1](https://github.com/AgusLiendo/SDD_DW_G1).
 - Se incorporó el dump y se guardaron los scripts de creación, carga y validación en `transaccional/`.
-- Se creó la base de datos **`easa_dw`**, actualmente **sin tablas ni datos**.
+- Se creó la base de datos **`easa_dw`** y se completó una primera carga de ventas. El esquema actualizado se aplica al [recrear el volumen local](decisional/README.md#recrear-el-dw-desde-cero).
 
 **Nota sobre el respaldo:** en el repositorio el dump está llamado `transaccional/easa_oltp-dump.sql`. Antes de documentar su restauración, conviene confirmar su formato real: un dump SQL plano se restaura con `psql`, mientras que un dump personalizado (`pg_dump -Fc`) se restaura con `pg_restore`. La extensión no garantiza el formato.
 
@@ -142,7 +142,7 @@ Los archivos principales cumplen estas funciones:
 - [`04_validaciones_easa_seed.sql`](transaccional/scripts/04_validaciones_easa_seed.sql): verificaciones de consistencia y consultas de control.
 - [`easa_oltp-dump.sql`](transaccional/easa_oltp-dump.sql): respaldo incorporado al repositorio.
 
-> **Estructura sugerida para más adelante (todavía no creada/confirmada):** `decisional/` para el esquema y validaciones del DW, `etl/` para workflows de KNIME, `olap/` para consultas y dashboards, y `docs/` para la memoria técnica de la entrega.
+> `decisional/` contiene el esquema del DW y la guía de Power BI. `etl/` contiene los SQL que se pegan en los nodos de KNIME.
 
 ## 6. Diseño original de las cinco consultas (entrega 2)
 
@@ -189,25 +189,23 @@ Las definiciones revisadas deben mantenerse consistentes con las entidades y dat
 | `easa_oltp` | ✅ Creada, poblada y verificada por el equipo |
 | Dump de `easa_oltp` | ✅ Generado y subido al repositorio |
 | Repositorio GitHub | ✅ Creado y con carpeta `transaccional/` |
-| `easa_dw` | ✅ Base creada, **vacía** |
-| Diseño dimensional definitivo | ⏸️ A la espera de revisar la entrega 2 |
-| Tablas de hechos y dimensiones físicas | ⬜ No creadas en `easa_dw` |
-| Workflows ETL en KNIME | ⬜ No implementados |
-| Cubos / dashboards en Metabase | ⬜ No implementados |
+| `easa_dw` | Esquema de ventas versionado y carga inicial verificada |
+| Diseño dimensional de ventas | Tipo de producto incorporado a la dimensión Producto |
+| Tablas de hechos y dimensiones físicas | El script de inicio crea la TH Ventas y sus cinco dimensiones |
+| ETL de ventas en KNIME | Scripts y pasos documentados. Recargar al recrear el DW |
+| Informes en Power BI | Conexión, modelo y ejemplo de análisis documentados |
 | Informe final y defensa | ⬜ Pendientes |
 
-## 9. Próximos pasos cuando retomemos
+## 9. Pasos para continuar
 
 1. **Revisar y acordar las cinco consultas multidimensionales.** Definir su versión final: preguntas de negocio, dimensiones, horizontes temporales y medidas.
 2. **Actualizar el diseño conceptual.** Corregir los moldes, el Starnet, la constelación y las tres sumarizadas que correspondan.
 3. **Definir la granularidad y el mapeo origen → destino** para cada hecho y dimensión, usando las tablas reales de `easa_oltp`.
-4. **Crear el esquema de `easa_dw`** mediante scripts SQL versionados desde DataGrip.
-5. **Construir ETL en KNIME**, primero dimensiones y luego hechos; comprobar integridad y que las recargas no dupliquen datos.
+4. **Levantar el DW actualizado** siguiendo la [guía de Docker Compose](decisional/README.md#docker-compose).
+5. **Recargar el DW desde KNIME** y comprobar que la carga conserva los totales y permite agrupar por categoría.
 6. **Conciliar OLTP y DW:** comparar cantidades, importes y saldos para las mismas fechas y filtros.
-7. **Configurar Metabase y construir algunos cubos OLAP** con filtros y navegación multidimensional.
+7. **Construir los informes en Power BI** con filtros y navegación de categoría a producto.
 8. **Documentar la investigación, el paso a paso y las pruebas**, y preparar una demostración reproducible para la defensa oral.
-
-**Primer hito técnico al retomar:** cerrar una versión definitiva de las consultas y del modelo dimensional. **No crear todavía las tablas de `easa_dw` usando el diseño que se está por modificar.**
 
 ## 10. Criterios de aceptación para la tercera entrega
 
@@ -235,7 +233,3 @@ Antes de dar la implementación por terminada, deberíamos poder demostrar que:
 
 - Carpeta [`transaccional/`](https://github.com/AgusLiendo/SDD_DW_G1/tree/main/transaccional) del repositorio.
 - Archivos SQL de esquema, catálogos, poblamiento y validación listados arriba.
-
----
-
-**Resumen de una línea:** terminamos y respaldamos el **origen transaccional**, dejamos creada pero vacía la **base decisional** y pausamos la implementación hasta revisar las **consultas y el modelo dimensional de la entrega 2**.

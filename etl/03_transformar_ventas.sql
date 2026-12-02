@@ -3,7 +3,6 @@ WITH subtotales AS (
     SELECT
         (EXTRACT(YEAR FROM fecha_venta)::integer * 100
             + EXTRACT(MONTH FROM fecha_venta)::integer) AS id_tiempo,
-        fecha_venta,
         id_sucursal,
         id_producto,
         id_tipo_cliente,
@@ -26,7 +25,6 @@ SELECT
         ELSE SUM(CASE WHEN id_promocion = 0 THEN 0
                       ELSE GREATEST(importe_lista - importe_venta, 0)
                  END)
-    END AS monto_total_descuento,
-    COUNT(DISTINCT fecha_venta)::smallint AS dias_con_ventas
+    END AS monto_total_descuento
 FROM subtotales
 GROUP BY id_tiempo, id_sucursal, id_producto, id_tipo_cliente, id_promocion
